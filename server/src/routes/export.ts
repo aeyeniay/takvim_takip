@@ -1,6 +1,7 @@
 import { Router, Request, Response } from 'express';
 import * as svc from '../services/eventService';
-import { buildListExcel, buildMonthlyExcel, buildYearlyExcel } from '../services/exportService';
+import * as meetingSvc from '../services/meetingService';
+import { buildListExcel, buildMonthlyExcel, buildYearlyExcel, buildWeeklyExcel } from '../services/exportService';
 import type { EventFilters } from '../types';
 
 const router = Router();
@@ -28,6 +29,23 @@ router.get('/excel/monthly', async (req: Request, res: Response) => {
     const buffer = await buildMonthlyExcel(year, month, events);
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     res.setHeader('Content-Disposition', `attachment; filename="takvim_${year}_${String(month).padStart(2, '0')}_aylik.xlsx"`);
+    res.send(buffer);
+  } catch (err) {
+    res.status(500).json({ error: String(err) });
+  }
+});
+
+router.get('/excel/weekly', async (req: Request, res: Response) => {
+  try {
+    const weekStart = String(req.query.start ?? '');
+    const weekEnd = String(req.query.end ?? '');
+    if (!weekStart || !weekEnd) {
+      return res.status(400).json({ error: 'start ve end parametreleri gereklidir' });
+    }
+    const meetings = meetingSvc.getMeetings({ start: weekStart, end: weekEnd });
+    const buffer = await buildWeeklyExcel(weekStart, meetings);
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', `attachment; filename="haftalik_program_${weekStart}.xlsx"`);
     res.send(buffer);
   } catch (err) {
     res.status(500).json({ error: String(err) });

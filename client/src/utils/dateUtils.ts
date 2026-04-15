@@ -73,6 +73,26 @@ export function nextDayStr(dateStr: string): string {
   return toDateStr(d.getFullYear(), d.getMonth() + 1, d.getDate());
 }
 
+/** Returns the Monday of the week containing the given date (YYYY-MM-DD) */
+export function getWeekStartMonday(dateStr: string): string {
+  const { year, month, day } = parseDateStr(dateStr);
+  const d = new Date(year, month - 1, day);
+  const dow = getDayOfWeekMon(d); // 0=Mon
+  d.setDate(d.getDate() - dow);
+  return toDateStr(d.getFullYear(), d.getMonth() + 1, d.getDate());
+}
+
+/** Returns 7 YYYY-MM-DD strings starting from the given Monday */
+export function getWeekDays(mondayStr: string): string[] {
+  const days: string[] = [];
+  let cur = mondayStr;
+  for (let i = 0; i < 7; i++) {
+    days.push(cur);
+    if (i < 6) cur = nextDayStr(cur);
+  }
+  return days;
+}
+
 /**
  * Iterate from startDate to endDate (inclusive), calling fn for each YYYY-MM-DD.
  * Timezone-safe: compares strings lexicographically, advances with local-time arithmetic.

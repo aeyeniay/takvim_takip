@@ -1,5 +1,5 @@
 import ExcelJS from 'exceljs';
-import type { Event } from '../types';
+import type { Event, Meeting } from '../types';
 
 const TR_MONTHS = [
   'Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran',
@@ -30,11 +30,21 @@ function getCellColor(event: Event): string {
 }
 
 function getContrastColor(hex: string): string {
-  // Returns black or white ARGB depending on background luminance
   const r = parseInt(hex.slice(0, 2), 16) || 0;
   const g = parseInt(hex.slice(2, 4), 16) || 0;
   const b = parseInt(hex.slice(4, 6), 16) || 0;
-  return (0.299 * r + 0.587 * g + 0.114 * b) / 255 > 0.55 ? 'FF111111' : 'FFFFFFFF';
+  return (0.299 * r + 0.587 * g + 0.114 * b) / 255 > 0.55 ? 'FF111827' : 'FFFFFFFF';
+}
+
+/** Lighten a hex color by blending with white. factor 0=original, 1=white */
+function lightenColor(hex: string, factor: number): string {
+  const r = parseInt(hex.slice(0, 2), 16) || 0;
+  const g = parseInt(hex.slice(2, 4), 16) || 0;
+  const b = parseInt(hex.slice(4, 6), 16) || 0;
+  const lr = Math.round(r + (255 - r) * factor);
+  const lg = Math.round(g + (255 - g) * factor);
+  const lb = Math.round(b + (255 - b) * factor);
+  return lr.toString(16).padStart(2, '0') + lg.toString(16).padStart(2, '0') + lb.toString(16).padStart(2, '0');
 }
 
 function applyHeaderStyle(cell: ExcelJS.Cell, text: string) {
@@ -129,11 +139,10 @@ export async function buildMonthlyExcel(year: number, month: number, events: Eve
   const monthName = TR_MONTHS[month - 1];
   const ws = wb.addWorksheet(`${monthName} ${year}`);
 
-  // Calendar grid: 7 columns (Mon-Sun)
-  const colWidth = 22;
-  for (let i = 1; i <= 7; i++) {
-    ws.getColumn(i).width = colWidth;
-  }
+  for (let i = 1; i <= 7; i++) ws.getColumn(i).width = 24;
+
+  const thin: Partial<ExcelJS.Border> = { style: 'thin', color: { argb: 'FFD1D5DB' } };
+  const thinBorder = { top: thin, bottom: thin, left: thin, right: thin };
 
   // Title row
   ws.mergeCells(1, 1, 1, 7);
@@ -144,77 +153,162 @@ export async function buildMonthlyExcel(year: number, month: number, events: Eve
   titleCell.alignment = { horizontal: 'center', vertical: 'middle' };
   ws.getRow(1).height = 35;
 
-  // Day headers row
+  // Day headers
   for (let d = 0; d < 7; d++) {
     const cell = ws.getCell(2, d + 1);
     applyHeaderStyle(cell, TR_DAYS_SHORT[d]);
   }
   ws.getRow(2).height = 25;
 
-  // Build date grid
-  const firstDay = new Date(year, month - 1, 1);
-  // Monday = 0, so shift Sunday (0) to 6
-  let startDow = firstDay.getDay() - 1;
-  if (startDow < 0) startDow = 6;
-
-  const daysInMonth = new Date(year, month, 0).getDate();
-
-  // Group events by date
+  // Group events by date (spread multi-day events)
   const byDate: Record<string, Event[]> = {};
   for (const ev of events) {
-    const d = ev.start_date;
-    if (!byDate[d]) byDate[d] = [];
-    byDate[d].push(ev);
-    // Also add to range days
-    if (ev.end_date !== ev.start_date) {
-      let cur = new Date(ev.start_date);
+    let cur = new Date(ev.start_date);
+    const end = new Date(ev.end_date);
+    while (cur <= end) {
+      const key = `${cur.getFullYear()}-${String(cur.getMonth() + 1).padStart(2, '0')}-${String(cur.getDate()).padStart(2, '0')}`;
+      if (!byDate[key]) byDate[key] = [];
+      if (!byDate[key].some(e => e.id === ev.id)) byDate[key].push(ev);
       cur.setDate(cur.getDate() + 1);
-      const end = new Date(ev.end_date);
-      while (cur <= end) {
-        const key = cur.toISOString().slice(0, 10);
-        if (!byDate[key]) byDate[key] = [];
-        if (!byDate[key].some(e => e.id === ev.id)) byDate[key].push(ev);
-        cur.setDate(cur.getDate() + 1);
+    }
+  }
+
+  // Build week structure: which days belong to which week-row
+  const totalDays = new Date(year, month, 0).getDate();
+  let startDow = new Date(year, month - 1, 1).getDay() - 1;
+  if (startDow < 0) startDow = 6;
+
+  interface WeekInfo { days: Array<{ day: number; col: number } | null> }
+  const weeks: WeekInfo[] = [];
+  let currentWeek: WeekInfo = { days: [] };
+  // Leading empty cells
+  for (let i = 0; i < startDow; i++) currentWeek.days.push(null);
+
+  for (let d = 1; d <= totalDays; d++) {
+    const col = currentWeek.days.length;
+    currentWeek.days.push({ day: d, col });
+    if (currentWeek.days.length === 7) {
+      weeks.push(currentWeek);
+      currentWeek = { days: [] };
+    }
+  }
+  // Trailing empty cells
+  if (currentWeek.days.length > 0) {
+    while (currentWeek.days.length < 7) currentWeek.days.push(null);
+    weeks.push(currentWeek);
+  }
+
+  let excelRow = 3;
+
+  for (const week of weeks) {
+    // Find max events in any day this week
+    let maxEvents = 0;
+    for (const slot of week.days) {
+      if (!slot) continue;
+      const dateStr = `${year}-${String(month).padStart(2, '0')}-${String(slot.day).padStart(2, '0')}`;
+      const count = (byDate[dateStr] ?? []).length;
+      if (count > maxEvents) maxEvents = count;
+    }
+
+    const dayNumRow = excelRow;
+    const eventRows = maxEvents; // how many extra rows for events
+
+    // --- Day number row ---
+    ws.getRow(dayNumRow).height = 20;
+    for (let c = 0; c < 7; c++) {
+      const slot = week.days[c];
+      const cell = ws.getCell(dayNumRow, c + 1);
+      cell.border = thinBorder;
+
+      if (!slot) {
+        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF9FAFB' } };
+        continue;
+      }
+
+      const dow = new Date(year, month - 1, slot.day).getDay();
+      const isWeekend = dow === 0 || dow === 6;
+
+      cell.value = slot.day;
+      cell.font = { bold: true, size: 10, color: { argb: isWeekend ? 'FF9CA3AF' : 'FF374151' } };
+      cell.alignment = { horizontal: 'left', vertical: 'middle' };
+      if (isWeekend) {
+        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF3F4F6' } };
       }
     }
-  }
 
-  let currentRow = 3;
-  let dayOfMonth = 1;
-  let col = startDow;
-
-  while (dayOfMonth <= daysInMonth) {
-    const dateStr = `${year}-${String(month).padStart(2, '0')}-${String(dayOfMonth).padStart(2, '0')}`;
-    const dayEvents = byDate[dateStr] ?? [];
-    const rowHeight = Math.max(30, dayEvents.length * 20 + 20);
-
-    const cell = ws.getCell(currentRow, col + 1);
-    let cellText = `${dayOfMonth}`;
-    if (dayEvents.length > 0) {
-      cellText += '\n' + dayEvents.map(e => `• ${e.title}${e.participation_level ? ` (${e.participation_level})` : ''}`).join('\n');
-    }
-    cell.value = cellText;
-    cell.alignment = { vertical: 'top', wrapText: true };
-    cell.border = {
-      top: { style: 'medium' }, bottom: { style: 'thin' },
-      left: { style: 'medium' }, right: { style: 'thin' }
+    // --- Event rows with spacing ---
+    // Each event gets its own row, plus a thin spacer row after it
+    const whiteBorder: Partial<ExcelJS.Borders> = {
+      top: { style: 'thin', color: { argb: 'FFFFFFFF' } },
+      bottom: { style: 'thin', color: { argb: 'FFFFFFFF' } },
+      left: { style: 'thin', color: { argb: 'FFD1D5DB' } },
+      right: { style: 'thin', color: { argb: 'FFD1D5DB' } },
     };
 
-    if (dayEvents.length > 0) {
-      const color = getCellColor(dayEvents[0]);
-      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF' + color } };
+    let nextRow = dayNumRow + 1;
+    for (let evIdx = 0; evIdx < eventRows; evIdx++) {
+      const row = nextRow;
+      ws.getRow(row).height = 26;
+
+      for (let c = 0; c < 7; c++) {
+        const slot = week.days[c];
+        const cell = ws.getCell(row, c + 1);
+
+        if (!slot) {
+          cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF9FAFB' } };
+          cell.border = whiteBorder;
+          continue;
+        }
+
+        const dateStr = `${year}-${String(month).padStart(2, '0')}-${String(slot.day).padStart(2, '0')}`;
+        const dayEvents = byDate[dateStr] ?? [];
+        const ev = dayEvents[evIdx];
+
+        if (!ev) {
+          const dow = new Date(year, month - 1, slot.day).getDay();
+          if (dow === 0 || dow === 6) {
+            cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF3F4F6' } };
+          }
+          cell.border = whiteBorder;
+          continue;
+        }
+
+        const bgHex = lightenColor(getCellColor(ev), 0.25);
+        const fgArgb = getContrastColor(bgHex);
+
+        let text = ev.title;
+        if (ev.participation_level) text += ` (${ev.participation_level})`;
+
+        cell.value = text;
+        cell.font = { bold: true, size: 9, color: { argb: fgArgb } };
+        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF' + bgHex } };
+        cell.alignment = { vertical: 'middle', wrapText: true, indent: 1 };
+        // White border all around to create chip-like separation
+        cell.border = {
+          top: { style: 'medium', color: { argb: 'FFFFFFFF' } },
+          bottom: { style: 'medium', color: { argb: 'FFFFFFFF' } },
+          left: { style: 'thin', color: { argb: 'FFD1D5DB' } },
+          right: { style: 'thin', color: { argb: 'FFD1D5DB' } },
+        };
+      }
+
+      nextRow = row + 1;
     }
-    cell.font = { bold: dayEvents.length > 0 };
 
-    ws.getRow(currentRow).height = rowHeight;
+    excelRow = nextRow;
 
-    col++;
-    dayOfMonth++;
-    if (col === 7) {
-      col = 0;
-      currentRow++;
+    // Bottom border for the week
+    const lastRowOfWeek = excelRow - 1;
+    for (let c = 0; c < 7; c++) {
+      const cell = ws.getCell(lastRowOfWeek, c + 1);
+      cell.border = {
+        ...(cell.border ?? {}),
+        bottom: { style: 'medium', color: { argb: 'FF9CA3AF' } },
+      };
     }
   }
+
+  ws.views = [{ state: 'frozen', xSplit: 0, ySplit: 2 }];
 
   return wb.xlsx.writeBuffer() as unknown as Promise<Buffer>;
 }
@@ -232,10 +326,10 @@ export async function buildYearlyExcel(year: number, events: Event[]): Promise<B
   const MONTH_ROW_COUNT = 2;
   const DAY_NUM_WIDTH = 4;
   const DAY_ABBR_WIDTH = 5;
-  const TRACK_WIDTH = 22;
-  const GAP_COL_WIDTH = 1.5; // visual separator between months
-  const ROW_HEIGHT = 15;
-  const HEADER_HEIGHT = 22;
+  const TRACK_WIDTH = 24;
+  const GAP_COL_WIDTH = 2.5; // visual separator between months
+  const ROW_HEIGHT = 17;
+  const HEADER_HEIGHT = 24;
   const GROUP_GAP_ROWS = 3;
   const MAX_DAYS = 31;
 
@@ -319,13 +413,18 @@ export async function buildYearlyExcel(year: number, events: Event[]): Promise<B
   }
 
   // Border helpers
-  const thin   = { style: 'thin'   as const, color: { argb: 'FFDDDDDD' } };
-  const medium = { style: 'medium' as const, color: { argb: 'FFFFFFFF' } };
+  const thin   = { style: 'thin'   as const, color: { argb: 'FFE5E7EB' } };
   const thinB  = { top: thin,   bottom: thin,   left: thin,   right: thin   };
-  const medB   = { top: medium, bottom: medium, left: medium, right: medium };
+  // Event block borders: white to create visual spacing/chip effect
+  const evBorder = {
+    top:    { style: 'medium' as const, color: { argb: 'FFFFFFFF' } },
+    bottom: { style: 'medium' as const, color: { argb: 'FFFFFFFF' } },
+    left:   { style: 'medium' as const, color: { argb: 'FFFFFFFF' } },
+    right:  { style: 'medium' as const, color: { argb: 'FFFFFFFF' } },
+  };
 
   const wkFill = { type: 'pattern' as const, pattern: 'solid' as const,
-                   fgColor: { argb: 'FFF0F0F0' } };
+                   fgColor: { argb: 'FFF9FAFB' } };
 
   // ── Render ──────────────────────────────────────────────────────────────────
   for (let mRow = 0; mRow < MONTH_ROW_COUNT; mRow++) {
@@ -413,7 +512,8 @@ export async function buildYearlyExcel(year: number, events: Event[]): Promise<B
         // Merge rows if multi-day
         if (r2 > r1) ws.mergeCells(r1, tCol, r2, tCol);
 
-        const bgHex  = getCellColor(ev);
+        const rawHex = getCellColor(ev);
+        const bgHex  = lightenColor(rawHex, 0.2);
         const fgArgb = getContrastColor(bgHex);
 
         let txt = ev.title;
@@ -425,7 +525,7 @@ export async function buildYearlyExcel(year: number, events: Event[]): Promise<B
         evCell.fill      = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF' + bgHex } };
         evCell.font      = { bold: true, size: 8, color: { argb: fgArgb } };
         evCell.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true };
-        evCell.border    = medB;
+        evCell.border    = evBorder;
       }
 
       // ── Day number & abbreviation cells ──
@@ -463,5 +563,119 @@ export async function buildYearlyExcel(year: number, events: Event[]): Promise<B
     }
   }
 
+  return wb.xlsx.writeBuffer() as unknown as Promise<Buffer>;
+}
+
+const TR_DAYS_LONG = ['Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi', 'Pazar'];
+
+export async function buildWeeklyExcel(weekStart: string, meetings: Meeting[]): Promise<Buffer> {
+  const wb = new ExcelJS.Workbook();
+  wb.creator = 'Takvim Takip';
+
+  const days: string[] = [];
+  {
+    const [y, m, d] = weekStart.split('-').map(Number);
+    const dt = new Date(y, m - 1, d);
+    for (let i = 0; i < 7; i++) {
+      const dd = new Date(dt);
+      dd.setDate(dt.getDate() + i);
+      days.push(`${dd.getFullYear()}-${String(dd.getMonth() + 1).padStart(2, '0')}-${String(dd.getDate()).padStart(2, '0')}`);
+    }
+  }
+
+  const sp = weekStart.split('-').map(Number);
+  const ep = days[6].split('-').map(Number);
+  const sheetName = `${sp[2]}-${ep[2]} ${TR_MONTHS[sp[1] - 1]} ${sp[0]}`;
+  const ws = wb.addWorksheet(sheetName);
+
+  const byDate: Record<string, Meeting[]> = {};
+  for (const mt of meetings) {
+    if (!byDate[mt.date]) byDate[mt.date] = [];
+    byDate[mt.date].push(mt);
+  }
+
+  const timeSlots = new Set<string>();
+  let hasTimeless = false;
+  for (const mt of meetings) {
+    if (mt.time) timeSlots.add(mt.time);
+    else hasTimeless = true;
+  }
+  const sortedSlots = Array.from(timeSlots).sort();
+
+  ws.getColumn(1).width = 14;
+  for (let i = 2; i <= 8; i++) ws.getColumn(i).width = 28;
+
+  const border: Partial<ExcelJS.Borders> = {
+    top: { style: 'thin' }, bottom: { style: 'thin' },
+    left: { style: 'thin' }, right: { style: 'thin' },
+  };
+
+  ws.mergeCells(1, 1, 1, 8);
+  const tc = ws.getCell(1, 1);
+  tc.value = `Haftalık Program — ${sheetName}`;
+  tc.font = { bold: true, size: 14, color: { argb: 'FFFFFFFF' } };
+  tc.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF2C3E50' } };
+  tc.alignment = { horizontal: 'center', vertical: 'middle' };
+  ws.getRow(1).height = 32;
+
+  applyHeaderStyle(ws.getCell(2, 1), 'Saat');
+  for (let i = 0; i < 7; i++) {
+    const [y, mo, da] = days[i].split('-').map(Number);
+    const c = ws.getCell(2, i + 2);
+    applyHeaderStyle(c, `${TR_DAYS_LONG[i]}\n${da} ${TR_MONTHS[mo - 1]} ${y}`);
+    c.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+  }
+  ws.getRow(2).height = 36;
+
+  let cr = 3;
+
+  if (hasTimeless) {
+    const sc = ws.getCell(cr, 1);
+    sc.value = 'Saati belli değil';
+    sc.font = { bold: true, size: 10, color: { argb: 'FF92400E' } };
+    sc.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFFBEB' } };
+    sc.alignment = { horizontal: 'center', vertical: 'top', wrapText: true };
+    sc.border = border;
+
+    let maxL = 1;
+    for (let i = 0; i < 7; i++) {
+      const c = ws.getCell(cr, i + 2);
+      const tl = (byDate[days[i]] ?? []).filter(mt => !mt.time);
+      c.value = tl.map(mt => `• ${mt.title}${mt.note ? ` (${mt.note})` : ''}`).join('\n') || '';
+      c.alignment = { vertical: 'top', wrapText: true };
+      c.border = border;
+      c.font = { size: 10 };
+      if (tl.length > maxL) maxL = tl.length;
+    }
+    ws.getRow(cr).height = Math.max(24, maxL * 18 + 8);
+    cr++;
+  }
+
+  for (const slot of sortedSlots) {
+    const sc = ws.getCell(cr, 1);
+    sc.value = slot;
+    sc.font = { bold: true, size: 11 };
+    sc.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF9FAFB' } };
+    sc.alignment = { horizontal: 'center', vertical: 'top' };
+    sc.border = border;
+
+    let maxL = 1;
+    for (let i = 0; i < 7; i++) {
+      const c = ws.getCell(cr, i + 2);
+      const sm = (byDate[days[i]] ?? []).filter(mt => mt.time === slot);
+      c.value = sm.map(mt => `• ${mt.title}${mt.note ? ` (${mt.note})` : ''}`).join('\n') || '';
+      c.alignment = { vertical: 'top', wrapText: true };
+      c.border = border;
+      c.font = { size: 10 };
+      if (sm.length > 0) {
+        c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFEFF6FF' } };
+      }
+      if (sm.length > maxL) maxL = sm.length;
+    }
+    ws.getRow(cr).height = Math.max(24, maxL * 18 + 8);
+    cr++;
+  }
+
+  ws.views = [{ state: 'frozen', xSplit: 1, ySplit: 2 }];
   return wb.xlsx.writeBuffer() as unknown as Promise<Buffer>;
 }

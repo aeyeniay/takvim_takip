@@ -76,6 +76,83 @@ export interface CreateEventDTO {
 
 export type UpdateEventDTO = Partial<CreateEventDTO>;
 
+// --- Meetings (Haftalık Program) ---
+
+export interface Meeting {
+  id: number;
+  title: string;
+  date: string;      // YYYY-MM-DD
+  time: string | null; // HH:MM
+  note: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CreateMeetingDTO {
+  title: string;
+  date: string;
+  time?: string | null;
+  note?: string | null;
+}
+
+export type UpdateMeetingDTO = Partial<CreateMeetingDTO>;
+
+export interface MeetingFilters {
+  start?: string;
+  end?: string;
+  date?: string;
+  q?: string;
+}
+
+// --- Users & Auth ---
+
+export type AuthType = 'ldap' | 'local';
+export type UserRole = 'viewer' | 'editor';
+
+export interface User {
+  id: number;
+  username: string;
+  display_name: string;
+  email: string | null;
+  title: string | null;
+  department: string | null;
+  company: string | null;
+  auth_type: AuthType;
+  is_approved: number;
+  is_admin: number;
+  role: UserRole;
+  view_group: number; // 1 = Yıllık/Aylık/Liste, 2 = + GM Haftalık
+  must_change_password: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface UserRow extends User {
+  password_hash: string | null;
+}
+
+export interface LoginDTO {
+  username: string;
+  password: string;
+  type: 'ldap' | 'local';
+}
+
+export interface RegisterDTO {
+  username: string;
+  password: string;
+  display_name: string;
+  email?: string;
+}
+
+export interface JwtPayload {
+  userId: number;
+  username: string;
+  is_admin: number;
+  is_approved: number;
+}
+
+// --- Event Filters ---
+
 export interface EventFilters {
   year?: string;
   month?: string;

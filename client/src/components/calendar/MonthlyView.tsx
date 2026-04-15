@@ -33,9 +33,9 @@ export default function MonthlyView() {
   }
 
   return (
-    <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
+    <div className="bg-white rounded-xl border border-gray-300 shadow-sm overflow-hidden">
       {/* Month title */}
-      <div className="px-3 sm:px-4 py-2 sm:py-3 border-b border-gray-100 flex items-center gap-2">
+      <div className="px-3 sm:px-4 py-2 sm:py-3 border-b border-gray-300 flex items-center gap-2">
         <h2 className="text-base sm:text-lg font-bold text-gray-800">
           {TR_MONTHS[month - 1]} {year}
         </h2>
@@ -43,7 +43,7 @@ export default function MonthlyView() {
       </div>
 
       {/* Day headers */}
-      <div className="grid grid-cols-7 border-b border-gray-100">
+      <div className="grid grid-cols-7 border-b-2 border-gray-300">
         {TR_DAYS_SHORT.map((d, i) => (
           <div
             key={d}
@@ -63,7 +63,7 @@ export default function MonthlyView() {
         {cells.map((day, idx) => {
           if (!day) {
             return (
-              <div key={`empty-${idx}`} className="bg-gray-50 border-r border-b border-gray-100 sm:min-h-[90px]" />
+              <div key={`empty-${idx}`} className="bg-gray-50 border-r border-b border-gray-300 sm:min-h-[90px]" />
             );
           }
 
@@ -79,7 +79,7 @@ export default function MonthlyView() {
               className={clsx(
                 'border-r border-b min-w-0 overflow-hidden',
                 'p-0.5 sm:p-1.5 sm:min-h-[90px]',
-                isToday ? 'bg-brand-50 border-brand-200' : 'border-gray-100',
+                isToday ? 'bg-brand-50 border-brand-200' : 'border-gray-300',
                 !isToday && isWeekend && 'bg-gray-50',
               )}
             >

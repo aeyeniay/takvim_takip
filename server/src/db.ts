@@ -49,6 +49,51 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_events_country     ON events(country);
   CREATE INDEX IF NOT EXISTS idx_participants_event ON participants(event_id);
   CREATE INDEX IF NOT EXISTS idx_participants_name  ON participants(name);
+
+  CREATE TABLE IF NOT EXISTS meetings (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    title       TEXT    NOT NULL,
+    date        TEXT    NOT NULL,
+    time        TEXT,
+    note        TEXT,
+    created_at  TEXT    NOT NULL DEFAULT (datetime('now')),
+    updated_at  TEXT    NOT NULL DEFAULT (datetime('now'))
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_meetings_date ON meetings(date);
+
+  CREATE TABLE IF NOT EXISTS users (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    username        TEXT    NOT NULL UNIQUE,
+    password_hash   TEXT,
+    display_name    TEXT    NOT NULL,
+    email           TEXT,
+    title           TEXT,
+    department      TEXT,
+    company         TEXT,
+    auth_type       TEXT    NOT NULL DEFAULT 'local',
+    is_approved     INTEGER NOT NULL DEFAULT 0,
+    is_admin        INTEGER NOT NULL DEFAULT 0,
+    role            TEXT    NOT NULL DEFAULT 'viewer',
+    view_group      INTEGER NOT NULL DEFAULT 1,
+    must_change_password INTEGER NOT NULL DEFAULT 0,
+    created_at      TEXT    NOT NULL DEFAULT (datetime('now')),
+    updated_at      TEXT    NOT NULL DEFAULT (datetime('now'))
+  );
+
+  CREATE UNIQUE INDEX IF NOT EXISTS idx_users_username ON users(username);
+
+  CREATE TABLE IF NOT EXISTS password_reset_requests (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    status      TEXT    NOT NULL DEFAULT 'pending',
+    created_at  TEXT    NOT NULL DEFAULT (datetime('now'))
+  );
 `);
+
+// Migration: role, view_group, must_change_password kolonları ekle (mevcut DB'ler için)
+try { db.exec(`ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'viewer'`); } catch {}
+try { db.exec(`ALTER TABLE users ADD COLUMN view_group INTEGER NOT NULL DEFAULT 1`); } catch {}
+try { db.exec(`ALTER TABLE users ADD COLUMN must_change_password INTEGER NOT NULL DEFAULT 0`); } catch {};
 
 export default db;

@@ -1,5 +1,6 @@
 import { useEvent, useDeleteEvent } from '@/api/events';
 import { useUIStore } from '@/store/uiStore';
+import { useCanEdit } from '@/store/authStore';
 import { CATEGORY_MAP, STATUS_MAP } from '@/constants/categories';
 import { formatTurkish, getDayAbbr } from '@/utils/dateUtils';
 import { getEventColor, contrastColor } from '@/utils/colorUtils';
@@ -10,6 +11,7 @@ export default function EventDetailPanel({ eventId }: Props) {
   const { data: event, isLoading } = useEvent(eventId);
   const { selectEvent, openEditEventModal } = useUIStore();
   const deleteEvent = useDeleteEvent();
+  const canEdit = useCanEdit();
 
   if (isLoading) {
     return (
@@ -173,7 +175,8 @@ export default function EventDetailPanel({ eventId }: Props) {
         )}
       </div>
 
-      {/* Actions */}
+      {/* Actions — sadece düzenleme yetkisi olanlar */}
+      {canEdit && (
       <div className="px-5 md:px-4 py-4 md:py-3 border-t border-slate-200 md:border-slate-300 flex gap-2">
         <button
           onClick={() => openEditEventModal(event.id)}
@@ -188,6 +191,7 @@ export default function EventDetailPanel({ eventId }: Props) {
           Sil
         </button>
       </div>
+      )}
     </aside>
   );
 }

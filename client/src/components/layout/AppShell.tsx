@@ -2,6 +2,7 @@ import Sidebar from './Sidebar';
 import TopBar from './TopBar';
 import YearlyView from '@/components/calendar/YearlyView';
 import MonthlyView from '@/components/calendar/MonthlyView';
+import WeeklyView from '@/components/calendar/WeeklyView';
 import EventTable from '@/components/list/EventTable';
 import EventDetailPanel from '@/components/event/EventDetailPanel';
 import { useUIStore } from '@/store/uiStore';
@@ -27,6 +28,7 @@ export default function AppShell() {
           <div className="flex-1 overflow-auto p-2 sm:p-4">
             {view === 'yearly'  && <YearlyView />}
             {view === 'monthly' && <MonthlyView />}
+            {view === 'weekly'  && <WeeklyView />}
             {view === 'list'    && <EventTable />}
           </div>
 

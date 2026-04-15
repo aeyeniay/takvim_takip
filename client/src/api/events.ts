@@ -117,7 +117,27 @@ export function useDeleteEvent() {
   });
 }
 
-export function buildExportUrl(type: 'yearly' | 'monthly' | 'list', params: Record<string, string> = {}): string {
+export function buildExportUrl(type: 'yearly' | 'monthly' | 'list' | 'weekly', params: Record<string, string> = {}): string {
   const qs = new URLSearchParams(params).toString();
   return `/api/export/excel/${type}${qs ? '?' + qs : ''}`;
+}
+
+/** Auth header ile Excel indir (blob olarak) */
+export async function downloadExcel(type: 'yearly' | 'monthly' | 'list' | 'weekly', params: Record<string, string> = {}): Promise<void> {
+  const qs = new URLSearchParams(params).toString();
+  const url = `/export/excel/${type}${qs ? '?' + qs : ''}`;
+  const res = await api.get(url, { responseType: 'blob' });
+
+  const contentDisposition = res.headers['content-disposition'] || '';
+  const match = contentDisposition.match(/filename="?([^"]+)"?/);
+  const filename = match?.[1] || `takvim_${type}.xlsx`;
+
+  const blob = new Blob([res.data], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(blob);
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(link.href);
 }

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useEvents, useDeleteEvent } from '@/api/events';
 import { useUIStore } from '@/store/uiStore';
+import { useCanEdit } from '@/store/authStore';
 import { CATEGORY_MAP, STATUS_MAP } from '@/constants/categories';
 import { formatTurkish, TR_MONTHS } from '@/utils/dateUtils';
 import { getEventColor, contrastColor } from '@/utils/colorUtils';
@@ -11,6 +12,7 @@ type SortKey = 'start_date' | 'title' | 'status' | 'category';
 
 export default function EventTable() {
   const { filters, year, month, selectEvent, openEditEventModal } = useUIStore();
+  const canEdit = useCanEdit();
   const monthStr = `${year}-${String(month).padStart(2, '0')}`;
   const { data: events = [], isLoading } = useEvents({ ...filters, month: monthStr });
   const deleteEvent = useDeleteEvent();
@@ -66,7 +68,7 @@ export default function EventTable() {
               <th className={thCls + ' hidden lg:table-cell'}>Yer</th>
               <th className={thCls + ' hidden lg:table-cell'}>Katılım</th>
               <th className={thCls} onClick={() => toggleSort('status')}>Durum <SortIcon k="status" /></th>
-              <th className="px-3 py-2.5 text-xs font-semibold text-gray-500 uppercase tracking-wider w-36">İşlemler</th>
+              {canEdit && <th className="px-3 py-2.5 text-xs font-semibold text-gray-500 uppercase tracking-wider w-36">İşlemler</th>}
             </tr>
           </thead>
           <tbody className="divide-y divide-gray-50">
@@ -125,6 +127,7 @@ export default function EventTable() {
                       {statusInfo?.label}
                     </span>
                   </td>
+                  {canEdit && (
                   <td className="px-3 py-2.5">
                     <div className="flex gap-1">
                       <button
@@ -141,6 +144,7 @@ export default function EventTable() {
                       </button>
                     </div>
                   </td>
+                  )}
                 </tr>
               );
             })}
